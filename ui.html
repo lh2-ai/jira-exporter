@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jira Exporter</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#667085; --line:#e3e6eb;
+          --accent:#2f5bea; --ok:#13804b; --warn:#b54708; --bad:#c0262d; --code:#0f1420; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12151b; --card:#1b1f27; --ink:#e7e9ee; --muted:#9aa3b2; --line:#2c3240;
+            --accent:#7896ff; --ok:#4cc38a; --warn:#f0a35c; --bad:#ff7a7f; --code:#0b0e14; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 -apple-system, system-ui, "Segoe UI", sans-serif; }
+  header { padding:18px 24px; border-bottom:1px solid var(--line); background:var(--card); }
+  header h1 { margin:0; font-size:18px; }
+  header p { margin:2px 0 0; color:var(--muted); }
+  main { display:grid; grid-template-columns:minmax(320px, 440px) 1fr; gap:18px; padding:18px 24px; max-width:1400px; }
+  @media (max-width: 900px) { main { grid-template-columns:1fr; padding:16px; } }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:14px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 10px; }
+  label { display:block; font-size:12px; color:var(--muted); margin:8px 0 3px; }
+  input[type=text], input[type=password], input[type=number], input[type=email] {
+    width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); font:inherit; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .check { display:flex; gap:8px; align-items:center; margin:6px 0; font-size:13px; color:var(--ink); }
+  .hint { font-size:12px; color:var(--muted); margin-top:4px; }
+  button { padding:8px 14px; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:var(--ink); font:inherit; cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.danger { color:var(--bad); }
+  button:disabled { opacity:.5; cursor:default; }
+  .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  .pill { display:inline-block; padding:2px 9px; border-radius:99px; font-size:12px; border:1px solid var(--line); }
+  .pill.ok { color:var(--ok); border-color:var(--ok); } .pill.bad { color:var(--bad); border-color:var(--bad); }
+  .pill.run { color:var(--accent); border-color:var(--accent); } .pill.warn { color:var(--warn); border-color:var(--warn); }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:10px; margin:10px 0; }
+  .stat { border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .stat b { display:block; font-size:18px; font-variant-numeric:tabular-nums; }
+  .stat span { font-size:12px; color:var(--muted); }
+  table { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums; }
+  th, td { text-align:left; padding:5px 6px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  .bar { height:6px; background:var(--line); border-radius:3px; overflow:hidden; min-width:80px; }
+  .bar i { display:block; height:100%; background:var(--accent); }
+  pre { background:var(--code); color:#d6dae3; padding:10px 12px; border-radius:8px; font:12px/1.4 ui-monospace, Menlo, monospace;
+        max-height:380px; overflow:auto; white-space:pre-wrap; word-break:break-all; margin:0; }
+  .msg { margin-top:10px; font-size:13px; }
+  .msg.bad { color:var(--bad); } .msg.ok { color:var(--ok); }
+  .tablewrap { overflow-x:auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Jira Exporter</h1>
+  <p>Full Jira Cloud export over the REST API: settings, projects, every issue with history, comments, worklogs and attachments. Optionally pushed to S3.</p>
+</header>
+<main>
+<div>
+  <section>
+    <h2>Jira</h2>
+    <label for="site">Site URL</label>
+    <input id="site" type="text" placeholder="https://yourcompany.atlassian.net" autocomplete="off">
+    <label for="email">Atlassian account email</label>
+    <input id="email" type="email" autocomplete="off">
+    <label for="token">API token</label>
+    <input id="token" type="password" autocomplete="off" placeholder="never stored">
+    <div class="hint">Plain or scoped token from id.atlassian.com &rarr; Security &rarr; API tokens. A Jira admin account gets the most data; see README.</div>
+    <div class="actions"><button id="btnCheck">Check login &amp; count issues</button></div>
+  </section>
+
+  <section>
+    <h2>Export</h2>
+    <div class="hint">Everything, with no filters: every project the account can see, every issue with its history, comments, worklogs, links, watchers and attachment files, and the site settings.</div>
+    <label class="check"><input id="refresh" type="checkbox"> Refresh: rescan everything (only changed issues are re-fetched)</label>
+    <div class="row">
+      <div><label for="workers">Workers</label><input id="workers" type="number" min="1" max="16" value="4"></div>
+      <div><label for="maxrps">Max requests / second</label><input id="maxrps" type="number" min="0" step="0.5" value="8"></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>S3</h2>
+    <label class="check"><input id="s3on" type="checkbox"> Push the export to S3 when it finishes</label>
+    <div class="row">
+      <div><label for="bucket">Bucket</label><input id="bucket" type="text" placeholder="my-bucket"></div>
+      <div><label for="region">Region</label><input id="region" type="text" placeholder="ap-south-1"></div>
+    </div>
+    <label for="prefix">Key prefix (the site name is appended)</label>
+    <input id="prefix" type="text" placeholder="jira-exports">
+    <label for="ak">Access key ID</label>
+    <input id="ak" type="text" autocomplete="off" placeholder="blank = instance role / AWS profile">
+    <label for="sk">Secret access key</label>
+    <input id="sk" type="password" autocomplete="off" placeholder="never stored">
+    <label for="st">Session token (temporary credentials only)</label>
+    <input id="st" type="password" autocomplete="off">
+    <div class="actions">
+      <button id="btnS3Test">Test bucket access</button>
+      <button id="btnSync">Push existing export to S3 now</button>
+    </div>
+  </section>
+
+  <section>
+    <div class="actions" style="margin-top:0">
+      <button id="btnStart" class="primary">Start / resume export</button>
+      <button id="btnStop" class="danger">Stop</button>
+    </div>
+    <div id="msg" class="msg"></div>
+  </section>
+</div>
+
+<div>
+  <section>
+    <h2>Status</h2>
+    <div id="phase"><span class="pill">idle</span></div>
+    <div class="stats" id="stats"></div>
+    <div id="s3box"></div>
+  </section>
+  <section>
+    <h2>Projects</h2>
+    <div class="tablewrap"><table id="ptable"><thead><tr><th>Project</th><th>Issues</th><th>Progress</th><th>State</th></tr></thead><tbody></tbody></table></div>
+  </section>
+  <section>
+    <h2>Log</h2>
+    <pre id="log">No job yet.</pre>
+  </section>
+  <section>
+    <h2>Exports on this machine</h2>
+    <div class="tablewrap"><table id="etable"><thead><tr><th>Site</th><th>Projects done</th><th>Issues</th><th>Last finished</th></tr></thead><tbody></tbody></table></div>
+  </section>
+</div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const KEEP = ["site","email","workers","maxrps","bucket","region","prefix"];
+const KEEPCHK = ["s3on"];
+try {
+  const saved = JSON.parse(localStorage.getItem("jira-exporter") || "{}");
+  KEEP.forEach(k => { if (saved[k] != null) $(k).value = saved[k]; });
+  KEEPCHK.forEach(k => { if (saved[k] != null) $(k).checked = saved[k]; });
+} catch (e) {}
+function remember() {
+  const o = {}; KEEP.forEach(k => o[k] = $(k).value); KEEPCHK.forEach(k => o[k] = $(k).checked);
+  try { localStorage.setItem("jira-exporter", JSON.stringify(o)); } catch (e) {}
+}
+
+function payload() {
+  return {
+    jira: { site: $("site").value, email: $("email").value, token: $("token").value },
+    options: { refresh: $("refresh").checked,
+               workers: +$("workers").value, max_rps: +$("maxrps").value },
+    s3: { enabled: $("s3on").checked, bucket: $("bucket").value.trim(), region: $("region").value.trim(),
+          prefix: $("prefix").value.trim(), access_key: $("ak").value.trim(),
+          secret_key: $("sk").value.trim(), session_token: $("st").value.trim() },
+  };
+}
+function say(text, cls) { const m = $("msg"); m.textContent = text; m.className = "msg " + (cls || ""); }
+
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  let data = {}; try { data = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+  return data;
+}
+async function act(btn, label, fn) {
+  remember(); btn.disabled = true; say(label + " ...");
+  try { await fn(); } catch (e) { say(e.message, "bad"); } finally { btn.disabled = false; refresh(); }
+}
+
+$("btnCheck").onclick = e => act(e.target, "Checking Jira login", async () => {
+  const r = await post("/api/check", payload());
+  $("log").textContent = r.output; say(r.ok ? "Login OK - counts are in the log panel." : "Check failed - see the log panel.", r.ok ? "ok" : "bad");
+});
+$("btnS3Test").onclick = e => act(e.target, "Testing bucket", async () => {
+  const r = await post("/api/s3test", payload()); say(r.output, "ok");
+});
+$("btnStart").onclick = e => act(e.target, "Starting", async () => {
+  await post("/api/start", payload()); say("Export started.", "ok");
+});
+$("btnSync").onclick = e => act(e.target, "Starting S3 push", async () => {
+  await post("/api/sync", payload()); say("S3 push started.", "ok");
+});
+$("btnStop").onclick = e => act(e.target, "Stopping", async () => {
+  const r = await post("/api/stop", {}); say(r.ok ? "Stop requested; progress is saved." : "Nothing is running.");
+});
+
+const fmtBytes = n => { if (!n) return "0 B"; const u = ["B","KB","MB","GB","TB"]; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return n.toFixed(i ? 1 : 0) + " " + u[i]; };
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function stat(v, label) { return `<div class="stat"><b>${esc(v)}</b><span>${esc(label)}</span></div>`; }
+
+async function refresh() {
+  let st, ex;
+  try { st = await (await fetch("/api/status")).json(); ex = await (await fetch("/api/exports")).json(); } catch (e) { return; }
+  const j = st.job;
+  if (j) {
+    const cls = j.phase === "done" ? "ok" : j.phase === "failed" ? "bad" : j.phase === "stopped" ? "warn" : "run";
+    $("phase").innerHTML = `<span class="pill ${cls}">${esc(j.phase)}</span> <span class="hint">${esc(j.site)} &rarr; ${esc(j.out)}</span>` +
+      (j.error ? `<div class="msg bad">${esc(j.error)}</div>` : "");
+    const projects = Object.entries(j.projects || {});
+    const done = projects.filter(([k, p]) => p.done).length;
+    const issues = projects.reduce((a, [k, p]) => a + (p.issues || 0), 0);
+    const expected = projects.reduce((a, [k, p]) => a + (p.expected || 0), 0);
+    const sm = j.summary || {}, http = sm.http || {};
+    $("stats").innerHTML = stat(`${done}/${projects.length}`, "projects done") + stat(issues, "issues exported") +
+      stat(expected || "?", "issues expected") + stat(http.requests ?? "-", "requests (last run)") +
+      stat(http.http_429 ?? "-", "rate-limited (429)") + stat(sm.errors ?? "-", "errors logged");
+    const s = j.s3 || {};
+    $("s3box").innerHTML = j.s3_url ? `<div class="hint">S3: ${esc(j.s3_url)} &mdash; ${esc(s.phase || "")}
+      ${s.files_done ?? 0}/${s.files_total ?? 0} files, ${s.uploaded ?? 0} uploaded, ${s.skipped ?? 0} unchanged, ${s.failed ?? 0} failed,
+      ${fmtBytes(s.bytes_uploaded)} sent</div>` : "";
+    $("ptable").tBodies[0].innerHTML = projects.map(([k, p]) => {
+      const pct = p.expected ? Math.min(100, Math.round(100 * (p.issues || 0) / p.expected)) : (p.done ? 100 : 0);
+      return `<tr><td>${esc(k)}</td><td>${p.issues || 0} / ${p.expected ?? "?"}</td>
+        <td><div class="bar"><i style="width:${pct}%"></i></div></td><td>${p.done ? "done" : "in progress"}</td></tr>`;
+    }).join("");
+    const pre = $("log"), atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+    if (j.log.length) { pre.textContent = j.log.join("\n"); if (atEnd) pre.scrollTop = pre.scrollHeight; }
+    $("btnStart").disabled = $("btnSync").disabled = j.running;
+  }
+  $("etable").tBodies[0].innerHTML = (ex.exports || []).map(e =>
+    `<tr><td>${esc(e.site || e.dir)}</td><td>${e.projects_done}/${e.projects}</td><td>${e.issues_on_disk ?? "-"}</td><td>${esc(e.finished_at || "-")}</td></tr>`).join("")
+    || `<tr><td colspan="4" class="hint">none yet</td></tr>`;
+}
+refresh(); setInterval(refresh, 2000);
+</script>
+</body>
+</html>
