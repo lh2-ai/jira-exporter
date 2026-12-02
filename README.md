@@ -19,6 +19,31 @@ token's account and scopes (section 1).
 
 ---
 
+## Quick start
+
+Needs Python 3.9 or newer. The exporter uses only the standard library; `boto3` is needed only for the S3 push.
+
+```bash
+git clone https://github.com/lh2-ai/jira-exporter.git
+cd jira-exporter
+pip install -r requirements.txt   # boto3, only for S3
+python3 app.py                    # web UI on http://127.0.0.1:8805
+```
+
+Or, without the UI:
+
+```bash
+export JIRA_SITE=https://yourcompany.atlassian.net JIRA_EMAIL=you@company.com JIRA_API_TOKEN=...
+python3 jira_export.py --check    # confirm the login and count issues; exports nothing
+python3 jira_export.py            # the full export
+```
+
+Exports are written to `./outputs/jira-export/<site>/`. Set `DATALABS_OUTPUTS_DIR` to use another
+root, or pass `--out <dir>` to `jira_export.py`. Credentials are read from the environment or entered
+in the UI; nothing is stored on disk.
+
+---
+
 ## 1. What credentials you need
 
 ### Jira: an Atlassian API token
@@ -204,11 +229,6 @@ continues after its last saved issue.
 
 **Re-running for updates.** Tick **Refresh**, or pass `--refresh`, to rescan every project. Issues
 whose `updated` timestamp hasn't changed are not fetched again.
-
-**Exports made before filters were removed.** An issue file written without remote links, or
-with attachments only listed and not downloaded, is treated as incomplete and fetched again. A
-`state.json` from an older version is rescanned in full on the next run, since it may have
-come from a filtered run. Unchanged, complete issues are still not fetched twice.
 
 **S3 push.** Re-running the push uploads only new or changed files. A file is unchanged when its
 MD5 matches the object's ETag; files of 64 MB and over are compared by size. On SSE-KMS buckets
